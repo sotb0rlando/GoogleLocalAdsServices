@@ -1,93 +1,86 @@
-# Flask Google Login Example
+# LSA + Business Profile → GoHighLevel sync
 
-This project demonstrates how to implement Google OAuth 2.0 authentication in a Flask application. It utilizes Flask-Login for session management and requests OAuthLib for OAuth 2 client setup. The example includes user authentication via Google, creating a simple user session, and handling login and logout functionalities.
+Pulls Google **Local Services Ads** (LSA) leads, call/message activity and spend, plus
+**Google Business Profile** reviews and performance, and pushes them into each client's
+**GoHighLevel** sub-account. The GoHighLevel dashboards then do the reporting, so no
+separate LSA dashboard subscription is needed.
 
-## Features
+One codebase serves any number of clients. An agency environment lists all of its
+clients; a single company can run its own copy with only its own entry and credentials.
 
-- OAuth2 Authentication: The app integrates with Google's OAuth2 to authenticate users, granting access to Google Ads data based on their Google account credentials.
+## What lands in GoHighLevel
 
-- Token Management: Stores access tokens, refresh tokens, and token expiry times in the database for each user, enabling API access on behalf of the user.
+| Google data | GoHighLevel |
+|---|---|
+| Each new LSA lead (call, message, booking) | Contact upserted by phone, source `Google LSA`, tags such as `lsa-lead`, `lsa-phone-call`, `lsa-charged`, `lsa-credited` |
+| Lead details and conversation (call length, recording link, message text) | Note on the contact; later activity is added as a new note |
+| Lead status or credit changes | Updated tags on the contact |
+| New lead (optional) | Opportunity in the pipeline/stage you choose |
+| LSA spend, leads, charged/credited leads, cost per lead, impressions (last 30 days) | Custom values, e.g. `LSA Spend 30d`, `LSA Cost Per Lead 30d` |
+| GBP rating, review count, new and unanswered reviews, calls, website clicks, direction requests, impressions | Custom values, e.g. `GBP Rating`, `GBP Calls 30d` |
+| Time of the last successful sync | Custom value `LSA GBP Last Sync` |
 
-- Automatic Token Refresh: Automatically refreshes the access token using the stored refresh token when it detects the access token has expired, ensuring uninterrupted API access.
+Use the contacts, tags and opportunities in GHL dashboard widgets (leads by source, by tag,
+pipeline value). Custom values can be shown anywhere GHL accepts `{{custom_values.…}}`.
 
-- Secure Token Storage: Utilizes Flask's environment variables and SQLAlchemy for secure storage and handling of sensitive OAuth tokens and user information.
+## How it works
 
-- User Registration: Automatically registers users in the database upon successful OAuth2 authentication, storing their unique Google ID, email, name, and profile picture URL.
-
-- User Authentication Flow: Manages the complete OAuth2 flow, from initiating the login process to handling the callback with the authorization code to retrieve tokens.
-
-- Google Ads API Access: Uses the access token to make authorized requests to the Google Ads API, fetching campaign data for the authenticated user.
-
-- Dynamic Content Rendering: Dynamically renders Google Ads data on the web page for each user, displaying their ads information retrieved from the Google Ads API.
-
-- User Session Management: Leverages Flask-Login for session management, enabling secure login sessions and easy access to the user's Google Ads data during their session.
-
-- Logout Functionality: Provides a logout route that securely logs out the user, clearing their session and redirecting them to the main page, ensuring a clean and secure end to the session.
-
-## Requirements
-
-- Python 3.x
-- Flask
-- Flask-Login
-- OAuthLib
-- SQLite3
-- Requests
-
-## Installation
-
-Clone the repository to your local machine:
-
-```bash
-git clone https://github.com/your-repository/flask-google-login-example.git
-cd flask-google-login-example
+```
+lsa_sync/
+  config.py          env vars + clients.yaml
+  google_ads_lsa.py  LSA leads, conversations, spend (Google Ads API, GAQL)
+  google_business.py GBP reviews (My Business v4) + performance (Performance API v1)
+  ghl.py             GoHighLevel API v2 client (contacts, notes, opportunities, custom values)
+  mapping.py         Google data -> GHL tags, notes, custom values
+  state.py           SQLite record of leads already pushed (prevents duplicate notes)
+  sync.py            runs each client; one client's failure doesn't stop the others
 ```
 
-Install the required Python packages:
+LSA data comes from the Google Ads API because Google retired the Local Services API's
+detailed lead report. The pinned `google-ads` library (35.1.0) talks to API **v26**.
+
+## Setup
+
+Full checklist, including the Google approvals that take time: [docs/SETUP.md](docs/SETUP.md).
 
 ```bash
-pip install flask flask-login oauthlib requests
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env               # fill in Google credentials and GHL tokens
+cp clients.example.yaml clients.yaml   # list your clients
+python -m lsa_sync authorize       # one time: sign in with Google, copy the refresh token into .env
+python -m lsa_sync check           # confirms access to every client's Google Ads, GBP and GHL
+python -m lsa_sync sync --dry-run  # reads Google, logs what it would write to GHL
+python -m lsa_sync sync            # does it for real
 ```
 
-## Configuration
+Run one client with `--client <key>` (repeatable).
 
-Before running the application, you need to configure the Google OAuth credentials and the application secret key:
+## Running it on a schedule
 
-1. **Google OAuth Credentials**: Create a project in the Google Developer Console, enable the Google+ API, and create credentials for a web application. You will get a `client_id` and `client_secret`.
+`.github/workflows/sync.yml` runs the sync every 30 minutes in GitHub Actions. It stays off
+until you set the repository **variable** `SYNC_ENABLED` to `true`. Before that, add these
+repository **secrets**: `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`,
+`GOOGLE_REFRESH_TOKEN`, `GOOGLE_ADS_DEVELOPER_TOKEN`, optional `GOOGLE_ADS_LOGIN_CUSTOMER_ID`,
+`CLIENTS_YAML` (the whole contents of your `clients.yaml`), and one `GHL_TOKEN_<KEY>` per client.
+Use a **private** repository for any environment holding real credentials.
 
-2. **Application Secret Key**: The secret key is used by Flask to sign session cookies for protection against cookie data tampering. You can generate a secret key using Python:
+You can also run `python -m lsa_sync sync` from cron on any server; keep `state/` between runs.
 
-   ```python
-   import os
-   print(os.urandom(24))
-   ```
-
-Update the `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `app.secret_key` in your application with the values obtained.
-
-## Running the Application
-
-Run the Flask application with the following command:
+## Tests
 
 ```bash
-python app.py
+pip install -r requirements-dev.txt
+python -m pytest -q
 ```
 
-The application will start running on `https://localhost:5001`. Navigate to this URL in your web browser to test the Google login functionality.
+## Security
 
-## Usage
-
-- Access the home page at `https://localhost:5001`.
-- Click on the "Login" button to authenticate with Google.
-- After successful authentication, you will be redirected back to the home page, now displaying your Google profile name, email, and profile picture.
-- Click on the "Logout" button to end the session and return to the login page.
+- No credentials live in the code. Everything secret is an environment variable or a
+  GitHub secret; `.env`, `clients.yaml` and `state/` are git-ignored.
+- The Google refresh token can read every connected account. Store it like a password and
+  revoke it at https://myaccount.google.com/permissions if it leaks.
 
 ## License
 
-This project is licensed under the MIT License - see the LICENSE.md file for details.
-
-## Acknowledgments
-
-- Flask documentation
-- Flask-Login documentation
-- Google OAuth 2.0 documentation
-
-Please note that this README assumes you have basic knowledge of Flask and OAuth 2.0 authentication flows. Adjust the instructions as necessary for your specific environment or deployment scenario.
+MIT, see [LICENSE](LICENSE).

@@ -1,2 +1,18 @@
-venv
-instance
+# Secrets and per-environment config: never commit these
+.env
+.env.*
+!.env.example
+clients.yaml
+google-ads.yaml
+*.pem
+
+# Local state
+state/
+*.db
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/

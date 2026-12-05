@@ -1,0 +1,69 @@
+name: sync
+
+# Runs the Google -> GoHighLevel sync on a schedule.
+# It does nothing until the repository variable SYNC_ENABLED is set to "true",
+# so a fresh copy never runs without its secrets in place.
+#
+# Repository secrets: GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET,
+# GOOGLE_REFRESH_TOKEN, GOOGLE_ADS_DEVELOPER_TOKEN, GOOGLE_ADS_LOGIN_CUSTOMER_ID (optional),
+# CLIENTS_YAML (the full contents of clients.yaml), and one GHL_TOKEN_<KEY> per client.
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only log what would be written to GoHighLevel"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: vars.SYNC_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+
+      # Remembers which leads were already pushed, so notes are not duplicated.
+      - uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: sync-state-${{ github.run_id }}
+          restore-keys: sync-state-
+
+      - name: Load GoHighLevel tokens
+        env:
+          ALL_SECRETS: ${{ toJSON(secrets) }}
+        run: |
+          echo "$ALL_SECRETS" | jq -r 'to_entries[] | select(.key | startswith("GHL_TOKEN_")) | "\(.key)=\(.value)"' >> "$GITHUB_ENV"
+
+      - name: Sync
+        env:
+          GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          GOOGLE_ADS_DEVELOPER_TOKEN: ${{ secrets.GOOGLE_ADS_DEVELOPER_TOKEN }}
+          GOOGLE_ADS_LOGIN_CUSTOMER_ID: ${{ secrets.GOOGLE_ADS_LOGIN_CUSTOMER_ID }}
+          CLIENTS_YAML: ${{ secrets.CLIENTS_YAML }}
+          SYNC_WINDOW_DAYS: ${{ vars.SYNC_WINDOW_DAYS || '30' }}
+        run: python -m lsa_sync sync ${{ inputs.dry_run && '--dry-run' || '' }}
+
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: state
+          key: sync-state-${{ github.run_id }}
