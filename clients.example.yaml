@@ -1,0 +1,26 @@
+# Copy to clients.yaml (git-ignored) and list the clients this environment serves.
+# An agency environment lists every client; a single-company environment lists one.
+# IDs here are not secrets, but tokens are: those live only in environment variables.
+
+clients:
+  - key: example-roofing                # lowercase id; also names the GHL token variable
+    name: Example Roofing Co
+    ghl_location_id: "AbCdEf123456"     # GHL sub-account (location) ID
+    # ghl_token_env: GHL_TOKEN_EXAMPLE_ROOFING   # default shown
+
+    # Local Services Ads (read through the Google Ads API). Leave out to skip LSA.
+    google_ads_customer_id: "123-456-7890"
+    # lsa_campaign_ids: ["1234567890"]  # only if LSA has moved to a Performance Max campaign
+
+    # Google Business Profile. Leave both out to skip GBP.
+    gbp_account_id: "accounts/111111111111111111111"
+    gbp_location_id: "locations/2222222222222222222"
+
+    # Optional: also create an opportunity for each new LSA lead
+    # ghl_pipeline_id: "pipelineId"
+    # ghl_pipeline_stage_id: "stageId"
+
+    # Optional extras
+    # lead_tags: ["lsa-lead"]
+    # lead_source: "Google LSA"
+    # custom_value_prefix: ""
